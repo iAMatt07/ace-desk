@@ -35,7 +35,7 @@ const MOD_KEY: Record<Mod, PhysKey & { flag: 'ctrlKey' | 'altKey' | 'shiftKey' |
   meta: { code: 'MetaLeft', key: 'Meta', flag: 'metaKey' },
 };
 
-export type XKeyPage = { id: 'atalhos' | 'keys' | 'fn' | 'combos'; label: string; keys: XKey[] };
+export type XKeyPage = { id: 'atalhos' | 'navegador' | 'keys' | 'fn' | 'combos'; label: string; keys: XKey[] };
 
 /** Labels here are key caps, the same in every language. */
 export const XKEY_PAGES: XKeyPage[] = [
@@ -64,6 +64,31 @@ export const XKEY_PAGES: XKeyPage[] = [
       { id: 'a-mon', label: 'Monitor', action: 'monitor' },
       { id: 'a-lock', label: 'Bloquear PC', special: 'lockScreen' },
       { id: 'a-privacy', label: 'Tela preta', action: 'privacy' },
+    ],
+  },
+  {
+    // ACE Desk: browser shortcuts (Chrome/Edge/Firefox on the PC).
+    id: 'navegador',
+    label: 'Navegador',
+    keys: [
+      { id: 'b-reload', label: 'Recarregar', key: k('F5') },
+      { id: 'b-hard', label: 'Recarregar tudo', key: k('F5'), mods: ['ctrl'] },
+      { id: 'b-back', label: '← Voltar', key: k('ArrowLeft'), mods: ['alt'] },
+      { id: 'b-fwd', label: 'Avançar →', key: k('ArrowRight'), mods: ['alt'] },
+      { id: 'b-newtab', label: 'Nova aba', key: k('KeyT', 't'), mods: ['ctrl'] },
+      { id: 'b-closetab', label: 'Fechar aba', key: k('KeyW', 'w'), mods: ['ctrl'] },
+      { id: 'b-reopen', label: 'Reabrir aba', key: k('KeyT', 't'), mods: ['ctrl', 'shift'] },
+      { id: 'b-next', label: 'Próx. aba', key: k('Tab'), mods: ['ctrl'] },
+      { id: 'b-prev', label: 'Aba anterior', key: k('Tab'), mods: ['ctrl', 'shift'] },
+      { id: 'b-addr', label: 'Endereço', key: k('KeyL', 'l'), mods: ['ctrl'] },
+      { id: 'b-find', label: 'Buscar na página', key: k('KeyF', 'f'), mods: ['ctrl'] },
+      { id: 'b-zoomin', label: 'Zoom +', key: k('Equal', '='), mods: ['ctrl'] },
+      { id: 'b-zoomout', label: 'Zoom −', key: k('Minus', '-'), mods: ['ctrl'] },
+      { id: 'b-zoom0', label: 'Zoom 100%', key: k('Digit0', '0'), mods: ['ctrl'] },
+      { id: 'b-full', label: 'Tela cheia', key: k('F11') },
+      { id: 'b-newwin', label: 'Nova janela', key: k('KeyN', 'n'), mods: ['ctrl'] },
+      { id: 'b-closewin', label: 'Fechar janela', key: k('KeyW', 'w'), mods: ['ctrl', 'shift'] },
+      { id: 'b-altf4', label: 'Fechar programa', key: k('F4'), mods: ['alt'] },
     ],
   },
   {

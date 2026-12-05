@@ -100,6 +100,12 @@ export class DirectTouchMapper {
         }
         this.drag = 'none';
         return;
+      case 'scroll3': {
+        // ACE: three fingers always scroll the remote page, zoomed or not.
+        const s3 = this.scroll.add(e.dx, e.dy);
+        if (s3.x || s3.y) o.wheel(s3.x, s3.y);
+        return;
+      }
       case 'scroll': {
         // ACE: two fingers pan the view when zoomed in, scroll the page otherwise.
         if (o.zoomed?.()) {

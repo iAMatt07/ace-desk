@@ -137,6 +137,7 @@ export class TrackpadMapper implements GestureMapper {
           o.mouse('up', LEFT, this.position());
         }
         return;
+      case 'scroll3':
       case 'scroll': {
         this.flushTap();
         const s = this.scroll.add(e.dx, e.dy);

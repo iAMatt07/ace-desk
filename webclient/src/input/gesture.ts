@@ -29,6 +29,8 @@ export type GestureEvent =
   | { g: 'dragEnd'; at: Pt; cancelled: boolean }
   /** One-finger movement before it became a drag is not reported; this is the two-finger centroid. */
   | { g: 'scroll'; dx: number; dy: number }
+  /** ACE: three-finger drag = always scroll the remote page (wheel). */
+  | { g: 'scroll3'; dx: number; dy: number }
   /** Incremental: multiply zoom by `scale` about `center`, then pan by `pan`. */
   | { g: 'pinch'; scale: number; center: Pt; pan: Pt }
   | { g: 'idle' };
@@ -62,7 +64,7 @@ type State =
   | { s: 'drag'; id: number; last: Pt }
   | {
       s: 'multi';
-      mode: 'undecided' | 'scroll' | 'pinch' | 'done';
+      mode: 'undecided' | 'scroll' | 'scroll3' | 'pinch' | 'done';
       t0: number;
       maxFingers: number;
       first: Pt;
@@ -164,11 +166,10 @@ export class GestureRecognizer {
           if (st.maxFingers === 2 && Math.abs(d - st.dist) > pinchAt) {
             st.mode = 'pinch';
           } else if (dist2(c, st.centroid) > this.o.slopPx ** 2) {
-            st.mode = st.maxFingers === 2 ? 'scroll' : 'done';
+            st.mode = st.maxFingers === 2 ? 'scroll' : 'scroll3';
           } else {
             return;
           }
-          if (st.mode === 'done') return;
           // Start from here: the decision threshold itself is not movement.
           if (st.mode === 'scroll') {
             this.emit({ g: 'scroll', dx: c.x - st.centroid.x, dy: c.y - st.centroid.y });
@@ -187,6 +188,8 @@ export class GestureRecognizer {
         }
         if (st.mode === 'scroll') {
           this.emit({ g: 'scroll', dx: c.x - st.centroid.x, dy: c.y - st.centroid.y });
+        } else if (st.mode === 'scroll3') {
+          this.emit({ g: 'scroll3', dx: c.x - st.centroid.x, dy: c.y - st.centroid.y });
         } else if (st.mode === 'pinch' && st.dist > 0 && d > 0) {
           this.emit({ g: 'pinch', scale: d / st.dist, center: c, pan: { x: c.x - st.centroid.x, y: c.y - st.centroid.y } });
         }
