@@ -178,6 +178,10 @@ class BackupManager extends Component
         Setting::put('backup_s3_prefix', trim($this->s3Prefix));
         Setting::put('backup_s3_access_key', trim($this->s3AccessKey));
         Setting::put('backup_s3_path_style', $this->s3PathStyle ? '1' : '0');
+        // Trimmed like the access key: a secret pasted from a console's copy
+        // button often carries a trailing newline or space, and S3 then
+        // rejects every request with SignatureDoesNotMatch.
+        $this->s3SecretKey = trim($this->s3SecretKey);
         if ($this->s3SecretKey !== '') {
             Setting::put('backup_s3_secret_key', Crypt::encryptString($this->s3SecretKey));
             $this->s3SecretKey = '';
