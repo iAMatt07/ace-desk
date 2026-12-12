@@ -22,3 +22,6 @@ if [ -n "$SENHA" ]; then
     echo "ACE-NOVO-ACESSO-OK\n";'
 fi
 unset SENHA
+
+# AceCommons: ponte do tablet (app das fotos do canal) ao lado do ACE Desk, em /commons
+bash /opt/ace-desk/acecommons-ponte/subir.sh || echo ACECOMMONS-PONTE-ERRO
