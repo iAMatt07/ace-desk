@@ -1,15 +1,14 @@
 #!/bin/bash
 # AceCommons: liga a ponte do tablet ao lado do ACE Desk (chamado no boot pelo deploy/acedesk-deploy.sh).
-# A senha do tablet e a chave do PC chegam como hash, pelo metadado "acecommons" da VM (nunca ficam no GitHub).
+# A senha do tablet e a chave do PC chegam como hash, pelos metadados acecommons_senha e acecommons_pc da VM (nunca ficam no GitHub).
 cd /opt/ace-desk/acecommons-ponte || exit 0
 # registro privado do boot (so root e o Run Command da Oracle leem)
 exec > >(tee /var/log/acecommons-ponte.log) 2>&1
 echo "inicio $(date -Is) $(git -C /opt/ace-desk log --oneline -1 | cut -c1-70)"
 META=$(curl -sf -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/instance/ 2>/dev/null)
 LER='import sys,json
-d=json.load(sys.stdin); a=(d.get("extendedMetadata") or {}).get("acecommons") or {}
-if isinstance(a,str): a=json.loads(a)
-print(a.get(sys.argv[1],""))'
+d=json.load(sys.stdin); m=d.get("metadata") or {}
+print(m.get("acecommons_"+sys.argv[1],""))'
 SENHA_HASH=$(printf '%s' "$META" | python3 -c "$LER" senha 2>/dev/null)
 PC_HASH=$(printf '%s' "$META" | python3 -c "$LER" pc 2>/dev/null)
 [ -n "$SENHA_HASH" ] && [ -n "$PC_HASH" ] || { echo "ACECOMMONS: metadado incompleto"; exit 0; }
