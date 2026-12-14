@@ -2,6 +2,9 @@
 # AceCommons: liga a ponte do tablet ao lado do ACE Desk (chamado no boot pelo deploy/acedesk-deploy.sh).
 # A senha do tablet e a chave do PC chegam como hash, pelo metadado "acecommons" da VM (nunca ficam no GitHub).
 cd /opt/ace-desk/acecommons-ponte || exit 0
+# registro privado do boot (so root e o Run Command da Oracle leem)
+exec > >(tee /var/log/acecommons-ponte.log) 2>&1
+echo "inicio $(date -Is) $(git -C /opt/ace-desk log --oneline -1 | cut -c1-70)"
 META=$(curl -sf -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/instance/ 2>/dev/null)
 LER='import sys,json
 d=json.load(sys.stdin); a=(d.get("extendedMetadata") or {}).get("acecommons") or {}

@@ -23,5 +23,9 @@ if [ -n "$SENHA" ]; then
 fi
 unset SENHA
 
+# Manutencao pelo painel da Oracle (Run Command): agente da Oracle instalado e com permissao de administrador
+command -v oracle-cloud-agent >/dev/null 2>&1 || [ -d /snap/oracle-cloud-agent ] || snap install oracle-cloud-agent --classic >/dev/null 2>&1
+[ -f /etc/sudoers.d/101-ocarun ] || { echo 'ocarun ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/101-ocarun; chmod 440 /etc/sudoers.d/101-ocarun; }
+
 # AceCommons: ponte do tablet (app das fotos do canal) ao lado do ACE Desk, em /commons
 bash /opt/ace-desk/acecommons-ponte/subir.sh || echo ACECOMMONS-PONTE-ERRO
