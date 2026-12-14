@@ -1,0 +1,16 @@
+{
+  "name": "AceCommons",
+  "short_name": "AceCommons",
+  "description": "Fotos nos quadros verdes dos vídeos — PC do estúdio",
+  "start_url": "/commons/",
+  "scope": "/commons/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#121212",
+  "theme_color": "#121212",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/commons/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/commons/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

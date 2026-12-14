@@ -15,6 +15,9 @@ const SEGREDO = process.env.SEGREDO || crypto.randomBytes(32).toString('hex');
 const DIAS = 30;
 if (!SENHA_HASH || !/^[0-9a-f]{64}$/.test(PC_HASH)) { console.error('Falta SENHA_HASH ou PC_HASH'); process.exit(1); }
 
+// arquivos do atalho na tela inicial (servidos aqui mesmo, sem depender do PC)
+const fs = require('fs'); const path = require('path');
+const PUBLICO = { '/manifest.webmanifest': 'application/manifest+json', '/icone-192.png': 'image/png', '/icone-512.png': 'image/png' };
 const log = (m) => console.log(new Date().toISOString(), m);
 function senhaOk(senha) {
   // formato: scrypt$N$r$p$salHex$hashHex
@@ -63,7 +66,7 @@ h1{margin:0;font-size:28px}p{margin:0;color:#A3A3A3}label{font-size:13px;color:#
 input{height:54px;border-radius:12px;background:#0E0E0E;border:1px solid #333;color:#EDEDED;padding:0 16px;font:inherit;font-size:17px}
 input:focus{outline:2px solid #FF4A1C}button,a.b{height:56px;border-radius:14px;background:#FF4A1C;border:none;color:#fff;font:inherit;font-weight:600;font-size:17px;cursor:pointer;display:flex;align-items:center;justify-content:center;text-decoration:none}
 .e{color:#FF6B5B}.l{display:flex;align-items:center;gap:12px}.l img{width:48px;height:48px}</style>`;
-const pagina = (corpo) => `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#121212"><title>AceCommons</title>${ESTILO}</head><body><div class="c">${corpo}</div></body></html>`;
+const pagina = (corpo) => `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#121212"><title>AceCommons</title><link rel="manifest" href="${BASE}/manifest.webmanifest"><link rel="apple-touch-icon" href="${BASE}/icone-192.png"><link rel="icon" href="${BASE}/icone-192.png">${ESTILO}</head><body><div class="c">${corpo}</div></body></html>`;
 const telaEntrar = (erro) => pagina(`<div class="l"><img src="${BASE}/icone.png" alt=""><h1>AceCommons</h1></div><p>Entrar no PC do estúdio</p>
 <form method="post" action="${BASE}/entrar" style="display:flex;flex-direction:column;gap:12px"><label for="s">Senha</label><input id="s" name="senha" type="password" autocomplete="current-password" autofocus required>
 ${erro ? `<p class="e">${erro}</p>` : ''}<button type="submit">Entrar</button></form>`);
@@ -78,6 +81,7 @@ const server = http.createServer(async (req, res) => {
     if (!u.pathname.startsWith(BASE + '/')) return envia(404, 'text/plain', '');
     const rota = u.pathname.slice(BASE.length) || '/';
 
+    if (PUBLICO[rota]) { try { return envia(200, PUBLICO[rota], fs.readFileSync(path.join(__dirname, 'publico', rota.slice(1))), { 'Cache-Control': 'public, max-age=86400' }); } catch (e) { return envia(404, 'text/plain', ''); } }
     if (rota === '/saude') return envia(200, 'application/json', JSON.stringify({ ok: true, pc: !!pc }));
     if (rota === '/entrar') {
       if (req.method !== 'POST') return envia(200, 'text/html; charset=utf-8', telaEntrar(''));
