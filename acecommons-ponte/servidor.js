@@ -45,13 +45,13 @@ const ipDe = (req) => String(req.headers['x-forwarded-for'] || req.socket.remote
 // ---------- o PC ----------
 let pc = null; let pcInfo = { nome: 'PC Estúdio', desde: 0, ping: 0 };
 const pendentes = new Map();
-function pedirAoPC(metodo, caminho, corpo) {
+function pedirAoPC(metodo, caminho, corpo, range) {
   return new Promise((res) => {
     if (!pc) return res({ status: 503, tipoConteudo: 'text/plain; charset=utf-8', corpo: Buffer.from('PC offline').toString('base64') });
     const id = crypto.randomBytes(8).toString('hex');
     const tm = setTimeout(() => { pendentes.delete(id); res({ status: 504, tipoConteudo: 'text/plain; charset=utf-8', corpo: Buffer.from('O PC demorou demais pra responder.').toString('base64') }); }, 15 * 60e3);
     pendentes.set(id, (r) => { clearTimeout(tm); res(r); });
-    try { pc.send(JSON.stringify({ tipo: 'pedido', id, metodo, caminho, corpo: corpo ? corpo.toString('base64') : '' })); }
+    try { pc.send(JSON.stringify({ tipo: 'pedido', id, metodo, caminho, range: range || undefined, corpo: corpo ? corpo.toString('base64') : '' })); }
     catch (e) { pendentes.delete(id); clearTimeout(tm); res({ status: 503, tipoConteudo: 'text/plain', corpo: '' }); }
   });
 }
@@ -67,7 +67,7 @@ const pagina = (corpo) => `<!doctype html><html lang="pt-BR"><head><meta charset
 const telaEntrar = (erro) => pagina(`<div class="l"><img src="${BASE}/icone.png" alt=""><h1>AceCommons</h1></div><p>Entrar no PC do estúdio</p>
 <form method="post" action="${BASE}/entrar" style="display:flex;flex-direction:column;gap:12px"><label for="s">Senha</label><input id="s" name="senha" type="password" autocomplete="current-password" autofocus required>
 ${erro ? `<p class="e">${erro}</p>` : ''}<button type="submit">Entrar</button></form>`);
-const telaOffline = () => pagina(`<h1>PC do estúdio offline</h1><p>O AceCommons não está aberto no PC, ou o PC está desligado ou sem internet. Abra o AceCommons no PC e tente de novo.</p><a class="b" href="${BASE}/">Tentar de novo</a>`);
+const telaOffline = () => pagina(`<h1>PC do estúdio fora do ar</h1><p>O AceCommons está fechado no PC, ou o PC está desligado, hibernando ou sem internet.</p><p>Ligue ou acorde o PC (ex.: pelo ACE Desk). O AceCommons abre sozinho com o Windows e se conecta em até 1 minuto.</p><a class="b" href="${BASE}/">Tentar de novo</a>`);
 
 // ---------- HTTP ----------
 const server = http.createServer(async (req, res) => {
@@ -107,9 +107,12 @@ const server = http.createServer(async (req, res) => {
       for await (const c of req) { n += c.length; if (n > 30e6) return envia(413, 'text/plain', 'grande demais'); ch.push(c); }
       corpo = Buffer.concat(ch);
     } else if (req.method !== 'GET') return envia(405, 'text/plain', '');
-    const r = await pedirAoPC(req.method, rota + u.search, corpo);
+    const r = await pedirAoPC(req.method, rota + u.search, corpo, req.headers.range);
     if (r.status === 503 && (rota === '/' || rota === '/index.html')) return envia(503, 'text/html; charset=utf-8', telaOffline());
-    return envia(r.status || 502, r.tipoConteudo || 'application/octet-stream', Buffer.from(r.corpo || '', 'base64'));
+    const extra = {};
+    if (r.faixa) extra['Content-Range'] = String(r.faixa);
+    if (r.faixas) extra['Accept-Ranges'] = String(r.faixas);
+    return envia(r.status || 502, r.tipoConteudo || 'application/octet-stream', Buffer.from(r.corpo || '', 'base64'), extra);
   } catch (e) { log('erro: ' + e.message); try { envia(500, 'text/plain', 'erro'); } catch (e2) {} }
 });
 server.requestTimeout = 0; server.headersTimeout = 60e3;
