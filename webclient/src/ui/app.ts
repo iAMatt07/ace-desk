@@ -153,8 +153,24 @@ type RestartFlow = {
   timer?: ReturnType<typeof setTimeout>;
   stableTimer?: ReturnType<typeof setTimeout>;
   deadlineTimer?: ReturnType<typeof setTimeout>;
+  /** drop: gives up on an attempt that hangs (e.g. started while the tablet slept). */
+  attemptTimer?: ReturnType<typeof setTimeout>;
   reconnecting: boolean;
 };
+
+/** Hooks the ACE Desk Android app calls (MainActivity) and the bridge it exposes. */
+type AceAppWindow = {
+  __aceAppBackground?: (hidden: boolean) => void;
+  __aceIdleTimeout?: () => void;
+  AceAndroid?: { sessionState?: (state: string) => void };
+};
+
+/** A drop-reconnect attempt that has not answered in this long is started over. */
+const RECONNECT_ATTEMPT_TIMEOUT_MS = 20_000;
+/** Back from the background with no word from the session for this long: it is dead. */
+const STALE_SESSION_MS = 12_000;
+/** Frame rate asked of the host while the app is in the background (the host's minimum). */
+const BACKGROUND_FPS = 5;
 
 type Els = ConnectCardEls & {
   root: HTMLElement;
@@ -256,6 +272,11 @@ export class RdApp {
   private el!: Els;
   private canvas!: HTMLCanvasElement;
   private worker: Worker | undefined;
+  // App background/resume (setupAppLifecycle).
+  private lastWorkerEventAt = 0;
+  private hiddenAt = 0;
+  private fpsBeforeHidden: number | undefined;
+  private idleDisconnected = false;
   private rtc: WebRtcHost | undefined;
   private detach: (() => void) | undefined;
   private workerUrl = '';
@@ -443,6 +464,8 @@ export class RdApp {
     ) {
       this.onConnectClick();
     }
+
+    this.setupAppLifecycle();
 
     // Surface it before they type a password and press Connect.
     const blocked = this.secureContextProblem();
@@ -735,6 +758,100 @@ export class RdApp {
     this.userClosing = true;
     this.setLoggedOutFlag(true); // an explicit logout must not auto-login on reload
     this.clearRestartFlow();
+    this.endVoiceCall(true);
+    this.releaseRemoteSecurityState();
+    this.destroyAdvancedPanels();
+    this.post({ c: 'disconnect' });
+    this.setState('closed');
+  }
+
+  // --- app background / resume ------------------------------------------------
+  //
+  // The ACE Desk Android app keeps the page alive for a while after it goes to
+  // the background (a foreground service) and calls __aceAppBackground; browsers
+  // send visibilitychange. In the background the host is asked for few frames;
+  // back in front, a connection that died meanwhile is replaced at once instead
+  // of waiting out the back-off. After the app's keep-alive window it calls
+  // __aceIdleTimeout: disconnect, and sign straight back in on return.
+
+  private setupAppLifecycle(): void {
+    const w = window as unknown as AceAppWindow;
+    w.__aceAppBackground = (hidden) => this.onAppVisibility(hidden);
+    w.__aceIdleTimeout = () => this.onAppIdleTimeout();
+    document.addEventListener('visibilitychange', () => this.onAppVisibility(document.visibilityState === 'hidden'));
+    window.addEventListener('online', () => {
+      if (!this.hiddenAt) this.resumeConnectionNow('online');
+    });
+  }
+
+  private notifyAppState(state: SessionState): void {
+    try {
+      (window as unknown as AceAppWindow).AceAndroid?.sessionState?.(state);
+    } catch {
+      /* the bridge is optional */
+    }
+  }
+
+  private onAppVisibility(hidden: boolean): void {
+    if (hidden) {
+      if (this.hiddenAt) return;
+      this.hiddenAt = Date.now();
+      if (this.state === 'streaming' && this.worker) {
+        this.fpsBeforeHidden = this.adaptiveFpsTarget;
+        this.post({ c: 'customFps', fps: BACKGROUND_FPS });
+      }
+      return;
+    }
+    if (!this.hiddenAt) return;
+    this.hiddenAt = 0;
+    if (this.fpsBeforeHidden !== undefined) {
+      if (this.worker && this.state === 'streaming') this.post({ c: 'customFps', fps: this.fpsBeforeHidden });
+      this.fpsBeforeHidden = undefined;
+    }
+    this.resumeConnectionNow('visible');
+  }
+
+  private resumeConnectionNow(reason: string): void {
+    const flow = this.restartFlow;
+    if (flow?.kind === 'drop' && this.state !== 'streaming') {
+      // Waiting out the back-off, or stuck on an attempt begun while the
+      // tablet slept: start a fresh one now.
+      this.dbg('reconnect now', { reason });
+      clearTimeout(flow.timer);
+      flow.timer = undefined;
+      flow.attempt = 0;
+      this.startReconnectAttempt(flow, true);
+      return;
+    }
+    if (
+      this.state === 'streaming' && this.worker && this.reconnectConfig && !this.restartFlow &&
+      Date.now() - this.lastWorkerEventAt > STALE_SESSION_MS
+    ) {
+      // The page was frozen and the connection died without a word.
+      this.dbg('stale session on resume', { reason });
+      this.beginDropReconnect();
+      const fresh = this.restartFlow as RestartFlow | undefined;
+      if (fresh) {
+        clearTimeout(fresh.timer);
+        fresh.timer = undefined;
+        this.startReconnectAttempt(fresh, true);
+      }
+      return;
+    }
+    if (this.idleDisconnected) {
+      this.idleDisconnected = false;
+      if (this.state === 'closed' || this.state === 'error') this.onConnectClick();
+    }
+  }
+
+  /** The app's keep-alive window ran out in the background: hang up, but not as a logout. */
+  private onAppIdleTimeout(): void {
+    const active = this.restartFlow || (this.state !== 'closed' && this.state !== 'error');
+    if (!active) return;
+    this.dbg('idle timeout in background', {});
+    this.idleDisconnected = true;
+    this.clearRestartFlow();
+    this.userClosing = true;
     this.endVoiceCall(true);
     this.releaseRemoteSecurityState();
     this.destroyAdvancedPanels();
@@ -2633,9 +2750,28 @@ export class RdApp {
         this.expireRestartFlow(flow);
         return;
       }
-      flow.reconnecting = true;
-      this.startSession({ ...flow.config, password: '' });
+      this.startReconnectAttempt(flow);
     }, delay);
+  }
+
+  /**
+   * One reconnect attempt. `watchdog`: an attempt started on coming back from
+   * the background is given up on and retried if it hangs — one begun just as
+   * the network returns can stall on a socket from before the sleep.
+   */
+  private startReconnectAttempt(flow: RestartFlow, watchdog = false): void {
+    flow.reconnecting = true;
+    clearTimeout(flow.attemptTimer);
+    flow.attemptTimer = undefined;
+    if (watchdog && flow.kind === 'drop') {
+      flow.attemptTimer = setTimeout(() => {
+        flow.attemptTimer = undefined;
+        if (this.restartFlow !== flow || this.state === 'streaming') return;
+        this.dbg('reconnect attempt timed out', { attempt: flow.attempt });
+        this.scheduleRestartReconnect(tl('could_not_reconnect'));
+      }, RECONNECT_ATTEMPT_TIMEOUT_MS);
+    }
+    this.startSession({ ...flow.config, password: '' });
   }
 
   /**
@@ -2690,6 +2826,7 @@ export class RdApp {
       clearTimeout(this.restartFlow.timer);
       clearTimeout(this.restartFlow.stableTimer);
       clearTimeout(this.restartFlow.deadlineTimer);
+      clearTimeout(this.restartFlow.attemptTimer);
     }
     this.restartFlow = undefined;
     this.viewBeforeReconnect = undefined;
@@ -2750,7 +2887,9 @@ export class RdApp {
     this.worker = worker;
     const rtc = webRtcFor(worker);
     this.rtc = rtc;
+    this.lastWorkerEventAt = Date.now();
     worker.onmessage = (e: MessageEvent<UiWorkerEvent>) => {
+      this.lastWorkerEventAt = Date.now();
       if (!isRtcEvent(rtc, e.data)) this.onEvent(e.data);
     };
     worker.onerror = (e: ErrorEvent) => this.setState('error', e.message || 'session worker failed');
@@ -3266,6 +3405,7 @@ export class RdApp {
 
   private setState(state: SessionState, detail?: string): void {
     this.state = state;
+    this.notifyAppState(state);
     this.watchShareWait(state);
     this.renderVoiceCall();
     this.el.root.dataset.state = state;
@@ -3350,7 +3490,8 @@ export class RdApp {
     this.el.statFps.textContent = String(Math.round(s.fps));
     this.el.statBitrate.textContent = formatMbps(s.mbps);
     this.el.statDropped.textContent = String(s.framesDropped);
-    if (this.adaptiveFps) {
+    // In the background the frame rate is held at BACKGROUND_FPS on purpose.
+    if (this.adaptiveFps && !this.hiddenAt) {
       const next = adaptFps({
         target: this.adaptiveFpsTarget,
         droppedDelta: Math.max(0, s.framesDropped - this.lastDroppedFrames),
