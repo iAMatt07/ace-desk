@@ -14,7 +14,31 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.7" }
+      # Chave de assinatura fixa, guardada no repositorio so criptografada com o
+      # segredo ACE_ANDROID_KEY_PASS (criado pelo Matt no GitHub). Na primeira vez
+      # o CI cria a chave e guarda a versao criptografada em signing/.
+      - name: Chave de assinatura fixa
+        env:
+          PASS: ${{ secrets.ACE_ANDROID_KEY_PASS }}
+        run: |
+          if [ -z "$PASS" ]; then echo "Sem o segredo ACE_ANDROID_KEY_PASS: usando a chave de debug"; exit 0; fi
+          if [ ! -f signing/ace.jks.enc ]; then
+            keytool -genkeypair -keystore /tmp/ace.jks -storetype PKCS12 -alias acedesk -keyalg RSA -keysize 2048 \
+              -validity 36500 -storepass "$PASS" -keypass "$PASS" -dname "CN=ACE Desk, O=ACE, C=BR"
+            mkdir -p signing
+            openssl enc -aes-256-cbc -pbkdf2 -iter 300000 -salt -in /tmp/ace.jks -out signing/ace.jks.enc -pass env:PASS
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add signing/ace.jks.enc
+            git commit -m "Android: chave de assinatura fixa (criptografada) [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 -in signing/ace.jks.enc -out /tmp/ace.jks -pass env:PASS
+          fi
+          echo "ACE_KEYSTORE=/tmp/ace.jks" >> "$GITHUB_ENV"
       - run: gradle :app:assembleRelease --no-daemon
+        env:
+          ACE_KEY_PASS: ${{ secrets.ACE_ANDROID_KEY_PASS }}
       - run: cp app/build/outputs/apk/release/app-release.apk ACEDesk.apk
       - uses: actions/upload-artifact@v4
         with: { name: ACEDesk-android, path: ACEDesk.apk }
