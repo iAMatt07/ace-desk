@@ -3,6 +3,8 @@ on:
   push:
     branches: [acedesk-android]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -16,3 +18,12 @@ jobs:
       - run: cp app/build/outputs/apk/release/app-release.apk ACEDesk.apk
       - uses: actions/upload-artifact@v4
         with: { name: ACEDesk-android, path: ACEDesk.apk }
+      # Link fixo pra baixar direto no tablet:
+      # https://github.com/iAMatt07/ace-desk/releases/download/android/ACEDesk.apk
+      - name: Publicar no link fixo
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view android -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create android -R "$GITHUB_REPOSITORY" --target acedesk-android --prerelease \
+              --title "ACE Desk Android" --notes "App do tablet. Baixe o ACEDesk.apk abaixo."
+          gh release upload android ACEDesk.apk -R "$GITHUB_REPOSITORY" --clobber
